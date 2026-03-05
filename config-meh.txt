@@ -1,0 +1,470 @@
+
+CRITICAL INFO: I was struggling to get my interfaces to bundle, with conflicting errors 
+and configurations that refused to go into effect. 
+
+This was solved by simply using (below) "channel-group 1 mode ***ON***" instead of 
+"channel-group 1 mode active". 
+
+ALSO, pay attention to the fact that DIST-1 has its interfaces turned off. You can't 
+activate trunking unless your port is connected and turned on.
+
+# campus LAN initial switch reconfig
+(scroll down to get to EtherChannel config)
+vlan 10
+name IT
+vlan 11
+name Biology-Dept
+vlan 12
+name Literature-Dept
+vlan 13
+name Philosophy-Dept
+vlan 14
+name Math-Dept
+
+
+# WLC
+(removed AP groups)
+# WLAN config
+vlan 10 SSID = IT - internet access
+vlan 11 SSID = Biology-Dept - internet access
+vlan 12 SSID = Liturature-Dept - internet access
+vlan 13 SSID = Philosophy-Dept - internet access
+vlan 14 SSID = Math-Dept - internet access
+
+
+# SW-DIST-? remove interface config
+int range g1/0/4-6
+shut
+no desc
+no switchport trunk native vlan 100
+no switchport trunk all vlan 
+no switchport mode trunk
+exit
+
+# access switch config for access ports
+# SW-ACCESS-2
+int range f0/1-2
+desc path for Biology dept end users (a.k.a. "students")
+int range f0/4-24
+desc path for Biology dept end users (a.k.a. "students")
+exit
+# SW-ACCESS-3
+int range f0/1-2
+desc path for Literature dept end users (a.k.a. "students")
+int range f0/4-24
+desc path for Literature dept end users (a.k.a. "students")
+exit
+# SW-ACCESS-4
+
+#############################################################################
+#############################################################################
+#############################################################################
+
+ETHER CHANNEL CONFIG OMG ETHER CHANNEL CONFIG!! 
+
+Los Stepos: 
+
+1. if-range the interfaces you're bundling, e.g. int range g0/1-2
+2. shu 
+3. channel-group 1 mode active (use "on" if you're on mixed platforms)
+4. exit
+5. interface port-channel 1
+6. switchport mode trunk
+7. switchport trunk all vlan x,100
+8. int range (same as before)
+9. no shut
+
+NOTE: when you create a port channel on a multi-layer switch, you'll get thrown a 
+warning that "po1 cannot be bundled because of a native vlan conflict - interface is 100
+and po1 is 1. I THINK THE ONLY SOLUTION TO THIS IS TO CONFIGURE G1/0/1 to native vlan 1!!! (nope!)
+
+"CANNOT_BUNDLE2: Gig1/0/1 is not compatible with Po1 and will be suspended (vlan mask is different)"
+
+This is solved by using the command "channel-group 1 mode on" instead of "channel-group 1 mode active"
+
+# SW-ACCESS-1
+int range g0/1-2
+shu
+channel-group 1 mode on
+exit
+int port-channel 1
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 10,100
+int range g0/1-2
+no shu
+
+# SW-DIST-1
+int range g1/0/1-2
+shu
+channel-group 1 mode on
+exit
+int port-channel 1 
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 10,100
+int range g1/0/1-2
+no shu
+
+HOLY SHIT THAT FINALLY FUCKING WORKED!!1!! 
+
+next, we're doing access-2. Need to configure its two gig ports
+# SW-ACCESS-2
+int range g0/1-2
+desc etherchannel path to SW-DIST-1
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 11,100
+exit
+
+# SW-DIST-1
+int range g1/0/3-4
+desc etherchannel path to SW-ACCESS-2 (Biology Dept)
+switchport mode trunk
+switch trunk native vlan 100
+switch trunk all vlan 11,100
+int range g1/0/5-6
+desc etherchannel path to SW-ACCESS-3 (Lit Dept)
+switchport mode trunk
+switch trunk native vlan 100
+switch trunk all vlan 12,100
+exit
+
+(save)
+
+# SW-ACCESS-2
+(same commands as above)((NO IT'S FUCKING NOT OMG!!!)
+int range g0/1-2
+shu
+channel-group 2 mode on
+exit
+int port-channel 2
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 11,100
+int range g0/1-2
+no shu
+
+# SW-DIST-1
+int range g1/0/3-4
+shu
+channel-group 2 mode on
+exit
+int port-channel 2
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 11,100
+int range g1/0/3-4
+no shu
+
+# SW-ACCESS-3
+int range g0/1-2
+desc etherchannel path to SW-DIST-1
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 12,100
+exit
+
+# (already prepped the interfaces on DIST-1)
+
+# Etherchannel config
+# sw-access-3
+int range g0/1-2
+shu
+channel-group 3 mode on
+exit
+int port-channel 3
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 12,100
+int range g0/1-2
+no shu
+
+# dist-1
+int range g1/0/5-6
+shu
+channel-group 3 mode on
+exit
+int port-channel 3
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 12,100
+int range g1/0/5-6
+no shu
+
+*** at this point I have all of DIST-1's L2s up. For DIST-2, we need to map out 
+new departmental VLANs (3 of 'em), and map those to SSIDs, all before I etherchannel 
+them.
+
+# sw-access-4
+vlan 13
+name Philosophy-Dept
+exit
+int range f0/1-23
+desc path to Philosophy Dept workstation
+switchport access vlan 13
+int range g0/1-2
+switchport trunk all vlan 13,100
+exit
+
+I think it makes more sense to set up the gateway and DHCP before setting up the SSIDs.
+Am I going to use the same DHCP-server? If YES, then I should probably connect my two 
+DIST switches (which will need ip-helpers and an etherchannel)
+
+*saved as "BRANCH2-connecting-muh-DISTs-etherchannely.pkt"
+
+#########################
+
+I'm using g1/0/20-21 on both sides, using trunk ports, and the configs should be identical ofc.
+Both ports on both sides are access-parking coded and admin-off, so that needs to be removed 1st.
+
+# sw-dist-1
+int range g1/0/20-21
+no switchport access vlan 888
+no switchport mode access
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 10-15,100
+no shu
+
+# sw-dist-2
+int range g1/0/20-21
+no switchport access vlan 888
+no switchport mode access
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 10-15,100
+no shu
+
+Note: I also have to clean up some of the old config for dist-2
+int range g1/0/4-6
+no desc
+no switchport trunk all vlan
+no switchport trunk native vlan 100
+no switchport mode trunk
+exit
+
+Note: I'm also going to stage the etherchannel I'm going to set up first
+# dist-2
+int range g1/0/1-2
+description etherchannel path to SW-DIST-2
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 13,100
+no shu
+
+# access-4
+int range g0/1-2
+description etherchannel path to SW-DIST-2
+exit
+
+##############
+
+Okay, enough fucking around, let's etherchannel dis
+I don't think the channel # needs to match but I'm going to pretend they do because 
+I'm scared I might be wrong. 
+
+# dist-1
+int range g1/0/20-21
+shu
+channel-group 4 mode on
+exit
+int port-channel 4 
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 10-15,100
+int range g1/0/20-21
+no shu
+
+# dist-2
+int range g1/0/20-21
+shu
+channel-group 4 mode on
+exit
+int port-channel 4 
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 10-15,100
+int range g1/0/20-21
+no shu
+
+SUCCESS!!! <3 <3
+
+########################################################
+
+
+Now we're going to create our 1st dist-2 etherchannel
+
+# dist-2
+int range g1/0/1-2
+shu
+channel-group 1 mode on
+exit
+int port-channel 1
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 13,100
+int range g1/0/1-2
+no shu
+
+# access-4
+int range g0/1-2
+shu
+channel-group 1 mode on
+exit
+int port-channel 1
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 13,100
+int range g0/1-2
+no shu
+
+Note: whoops, I should probably stick a gateway on that switch huh.
+# dist-2
+int vlan 13
+ip add 172.16.13.1 255.255.255.0
+ip helper-address 172.16.200.200
+
+Note: ended up having to stick IP-helpers on the .10 and .2 interfaces on 
+SW-CORE-1. Also, needed to add that network to OSPF so my DHCP requests
+don't get routed out the door. 
+
+Done. DHCP is UP! <3 <3
+
+############################
+
+Only thing left to configure are the wireless endpoints and SSID.
+After this VLAN, I think I'm going to take a break from this specific
+project (it will honestly be fun just to expand). OH except after I
+spin up this SSID, I do ALSO need to etherchannelize my two routed exit ports.
+
+If I can I'm going to bundle 4 of 'em! 
+
+new SSID: Philosophy - internet access
+
+Done. SSID is up! 
+
+############################
+
+All I have left now (aside from vlans 14 and 15 down below the topology somewheres)
+are those two routed paths to SW-CORE-1.
+
+Come to think of it, couldn't I ditch the inside routed port on EDGE-R1 and replace
+it with 4 switchports? We'll come back to that later.
+
+I'm having some deeper...not misgivings, but design questions. 
+
+Why does 10.0.0.0/30 even exist? Why does 10.0.0.8/30? Shouldn't these be trunk ports??
+
+Keeping those as routed ports allows me to tack ACLs to them (which I don't have and 
+arguably don't need).
+
+Here's what I want to do: 
+
+1. create a new branch
+2. delete the cable connecting dist-1 to core-1.
+3. remove its routed configuration and replace it with a single trunk port. All the 
+departmental VLANs need to be allowed because that's how they'll get to the internet.
+4. test it. Did I lose connectivity?
+5. if not, bundle it w/ 4 total interfaces. Test it. Did I lose connectivity?
+6. if not, implement the same on dist-2. Consider implementing on 10.0.0.4/30 (this 
+connects core-1 to edge-1).
+
+* I created a folder called "routes-to-trunks-BRANCH" and I'm going to use a new 
+"config-meh.txt" for that specific sub-project.
+
+#####################that#######didn't#########work##########lol###############
+
+You can check the "config-meh.txt" in the branch folder but long story short your
+gateways need default routes and those need a next-hop IP so....
+
+Anyway, moving on.
+
+Next is vlan-14 da math dept.
+
+Let's make both sides of our etherchannel the same: 
+
+# sw-access-6
+int range g0/1-2
+desc etherchannel path to SW-DIST-2
+switchport trunk all vlan 14,100
+
+# sw-dist-2
+int range g1/0/3-4
+switchport mode trunk
+switchport trunk native vlan 100
+switchport trunk all vlan 14,100
+exit
+
+Let's set up a gateway address
+int vlan14
+ip add 172.16.14.1 255.255.255.0
+
+###########################################################################
+###########################################################################
+
+NOTE TO SELF!!!
+
+For some weird reason, "LWAP-5" isn't listed in my APs on my WLC, which 
+therefore is preventing me from creating an AP-group for it.
+
+I'm going to get the network up and running, then check back. If wireless
+isn't working on this network, that is probably why. 
+
+
+NEW NOTE TO SELF!!! 
+The interface leading to LWAP-5 WAS shut down so perhaps that was why it 
+was missing, eh eh EH??
+
+###########################################################################
+###########################################################################
+
+The good news is I think I have my wireless network configured. The SSID will
+be: 
+
+Math-Dept - internet access
+
+Only issue is I'm getting APIPAs on my new network. I put an ip helper-address
+on vlan-14 and on SW-CORE-1's port-channel2 interface. Still APIPA'd.
+
+created new save file: "Vlan14alsoAPIPA.pkt"
+
+I think I need to put an IP Helper addy on core-1's .2 interface (port-channel 5)
+
+# core-1
+interface Port-channel5
+ip helper-address 172.16.200.200
+exit
+
+Note: I'm also putting it on the other end of that interface (dist-1), which
+holds it now on port-channel 5.
+
+# dist-1
+interface Port-channel5
+ip helper-address 172.16.200.200
+
+Still APIPA!
+
+# saved, 11:17PM 3/2/26
+
+#################################################
+
+2 ideas for tomorrow: 
+1. make sure I have ip helper addies on all 4 sides of my port-channels (I suspect
+I'm missing one)
+2. if that doesn't solve the APIPA problem, maybe just make the channel to sw-access-5
+anyway - that will get rid of the blocked port from stp, which could actually bork 
+your DHCPsties. *shrug_emoji
+
+#################################################
+
+Had several pages of shit that used to live here but got erased when this laptop
+unexpectedly crashed. 
+
+int f0/24
+desc path to LWAP-5
+no switchport access vlan 14
+switchport trunk all vlan 14,100
+exit
+
+that's all you get! :)
