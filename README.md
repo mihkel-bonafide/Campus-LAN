@@ -1,6 +1,6 @@
 This is a network with 5 departmental VLANs (and counting), 200 user endpoints, with L2 Etherchannel 
 configured on the access-to-distribution trunks and L3 Etherchannel configured on the routed
-distribution-to-core connection. This runs in parallel with wireless workstations and LWAPs running
+distribution-to-core connections. This runs in parallel with wireless workstations and LWAPs running
 WPA2 and 802.1x authentication.
 
 Platform is Packet Tracer.
